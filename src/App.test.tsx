@@ -1,0 +1,134 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { IDBFactory } from 'fake-indexeddb'
+import App from './App'
+import { demos } from './demo'
+import { listHistory } from './history'
+import { defaults, keyName, saveSettings } from './settings'
+
+beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()))
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  localStorage.clear()
+  sessionStorage.clear()
+})
+
+it('runs the complete keyless English demo and allows rejecting every edit', () => {
+  const fetcher = vi.fn()
+  vi.stubGlobal('fetch', fetcher)
+  render(<App />)
+  expect(screen.getByText('Demo mode')).toBeTruthy()
+  expect(screen.getByLabelText('Draft')).toHaveProperty('value', demos.en.draft)
+  expect(screen.getByRole('button', { name: 'Percentage · 18%' }).getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(screen.getByRole('button', { name: 'Polish sample' }))
+  expect(screen.getByText('Canned sample · no model was called')).toBeTruthy()
+  expect(screen.getByLabelText('Final text')).toHaveProperty('value', demos.en.polished)
+  expect(screen.getAllByText(/conservation check passed/i)).toHaveLength(2)
+  fireEvent.click(screen.getByRole('button', { name: 'Reject all' }))
+  expect(screen.getByLabelText('Final text')).toHaveProperty('value', demos.en.draft)
+  expect(fetcher).not.toHaveBeenCalled()
+})
+
+it('switches the interface, loads the Chinese demo, and checks custom locks', () => {
+  render(<App />)
+  fireEvent.click(screen.getByRole('button', { name: 'Interface language' }))
+  fireEvent.click(screen.getByRole('button', { name: '中文示例' }))
+  expect(screen.getByLabelText('原稿')).toHaveProperty('value', demos.zh.draft)
+  fireEvent.change(screen.getByLabelText('自定义锁定词'), { target: { value: '综上所述' } })
+  fireEvent.click(screen.getByRole('button', { name: '添加' }))
+  fireEvent.click(screen.getByRole('button', { name: '润色示例' }))
+  expect(screen.getAllByText(/事实保留检查发现差异/)).toHaveLength(2)
+  fireEvent.click(screen.getByRole('button', { name: '自定义锁定词 · 综上所述' }))
+  expect(screen.getAllByText(/事实保留检查通过/)).toHaveLength(2)
+  expect(localStorage.getItem('prose-anchor.language')).toBe('zh')
+})
+
+it('preserves one unlocked occurrence through trailing and offset edits and relocks changed values', () => {
+  const input = 'It rose 18%. Later it rose 18%.'
+  render(<App />)
+  const draft = screen.getByLabelText('Draft')
+  const chips = () => screen.getAllByRole('button', { name: 'Percentage · 18%' })
+  fireEvent.change(draft, { target: { value: input } })
+  fireEvent.click(chips()[1])
+  fireEvent.change(draft, { target: { value: input + ' ' } })
+  fireEvent.change(draft, { target: { value: 'Earlier: ' + input + ' ' } })
+  expect(chips().map((chip) => chip.getAttribute('aria-pressed'))).toEqual(['true', 'false'])
+  fireEvent.change(draft, { target: { value: 'Earlier: It rose 18%. Later it rose 19%. ' } })
+  expect(screen.getByRole('button', { name: 'Percentage · 19%' }).getAttribute('aria-pressed')).toBe('true')
+})
+
+it.each([true, false])('invalidates a forgotten remembered key (storage event delivered: %s)', (notify) => {
+  const fetcher = vi.fn()
+  vi.stubGlobal('fetch', fetcher)
+  saveSettings({ ...defaults, key: 'remembered-test-key', remember: true })
+  render(<App />)
+  fireEvent.change(screen.getByLabelText('Draft'), { target: { value: 'First. Second.' } })
+  localStorage.removeItem(keyName)
+  if (notify) {
+    act(() => window.dispatchEvent(new StorageEvent('storage', { key: keyName, storageArea: localStorage })))
+  } else {
+    fireEvent.click(screen.getByRole('button', { name: 'Polish draft' }))
+  }
+  expect(screen.getByText('Demo mode')).toBeTruthy()
+  expect(fetcher).not.toHaveBeenCalled()
+})
+
+it('keeps a tab-only key when another tab forgets its remembered key', () => {
+  saveSettings({ ...defaults, key: 'session-test-key' })
+  render(<App />)
+  act(() => window.dispatchEvent(new StorageEvent('storage', { key: keyName, storageArea: localStorage })))
+  expect(screen.getByRole('button', { name: 'Polish draft' })).toBeTruthy()
+})
+
+it('shows paired changes in both UI languages', async () => {
+  saveSettings({ ...defaults, key: 'session-test-key' })
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
+    choices: [{ finish_reason: 'stop', message: { content: 'The review is on 2026-03-06.' } }],
+  }))))
+  render(<App />)
+  fireEvent.change(screen.getByLabelText('Draft'), { target: { value: 'The review is on 2026-03-05.' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Polish draft' }))
+  expect(await screen.findAllByText('Changed (1)')).toHaveLength(2)
+  expect(screen.getAllByText('2026-03-05 → 2026-03-06')).toHaveLength(2)
+  fireEvent.click(screen.getByRole('button', { name: 'Interface language' }))
+  expect(screen.getAllByText('已修改 (1)')).toHaveLength(2)
+})
+
+it('saves, reopens, deletes, and clears polished sessions in browser history', async () => {
+  const first = render(<App />)
+  fireEvent.click(screen.getByRole('button', { name: 'Percentage · 18%' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Polish sample' }))
+  fireEvent.click(screen.getByRole('button', { name: '中文示例' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Polish sample' }))
+  await waitFor(async () => expect(await listHistory()).toHaveLength(2))
+  first.unmount()
+
+  render(<App />)
+  fireEvent.click(screen.getByText('Local history'))
+  const entries = await screen.findAllByRole('button', { name: /^Open ·/u })
+  expect(entries).toHaveLength(2)
+  fireEvent.click(entries.find((button) => button.getAttribute('aria-label')?.includes("In today's"))!)
+  expect(screen.getByLabelText('Draft')).toHaveProperty('value', demos.en.draft)
+  expect(screen.getByLabelText('Final text')).toHaveProperty('value', demos.en.polished)
+  expect(screen.getByRole('button', { name: 'Percentage · 18%' }).getAttribute('aria-pressed')).toBe('false')
+  fireEvent.click(screen.getAllByRole('button', { name: /^Delete ·/u })[0])
+  await waitFor(() => expect(screen.getAllByRole('button', { name: /^Open ·/u })).toHaveLength(1))
+  fireEvent.click(screen.getByRole('button', { name: 'Clear history' }))
+  expect(await screen.findByText('No saved sessions.')).toBeTruthy()
+  expect(await listHistory()).toEqual([])
+})
+
+it('reports a truncated provider response without opening review or saving history', async () => {
+  saveSettings({ ...defaults, key: 'session-test-key' })
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
+    choices: [{ finish_reason: 'length', message: { content: 'First.' } }],
+  }))))
+  render(<App />)
+  fireEvent.change(screen.getByLabelText('Draft'), { target: { value: 'First. Second.' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Polish draft' }))
+  expect(await screen.findByText(/provider stopped before completing the rewrite/u)).toBeTruthy()
+  expect(screen.queryByRole('heading', { name: 'Sentence review' })).toBeNull()
+  expect(await listHistory()).toEqual([])
+})
