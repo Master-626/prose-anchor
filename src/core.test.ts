@@ -12,12 +12,12 @@ import stylesheet from './style.css?raw'
 
 describe('facts and conservation', () => {
   it('extracts English amounts, references, and names with original offsets', () => {
-    const input = 'North Harbor Lab (NHL) used 1,250.50 kg on March 5, 2026 at 9:30 a.m. It rose 18.5% and cost $2,500. See [1], (Smith, 2020), 10.1000/xyz, ops@example.org, https://example.org/a. Read “take 5 mg” and «a phrase».'
+    const input = 'North Harbor Lab (NHL) used 1,250.50 kg on March 5, 2026 at 9:30 a.m. It rose 18.5% and cost $2,500. See [1], (Survey, 2020), 10.1000/xyz, ops@example.org, https://example.org/a. Read “take 5 mg” and «a phrase».'
     const facts = extractFacts(input)
     expect(facts.map(({ kind, text }) => [kind, text])).toEqual([
       ['name', 'North Harbor Lab'], ['name', 'NHL'], ['number', '1,250.50 kg'], ['date', 'March 5, 2026'],
       ['time', '9:30 a.m.'], ['percent', '18.5%'], ['currency', '$2,500'], ['citation', '[1]'],
-      ['citation', '(Smith, 2020)'], ['doi', '10.1000/xyz'], ['email', 'ops@example.org'],
+      ['citation', '(Survey, 2020)'], ['doi', '10.1000/xyz'], ['email', 'ops@example.org'],
       ['url', 'https://example.org/a'], ['quote', '“take 5 mg”'], ['number', '5 mg'], ['quote', '«a phrase»'],
     ])
     for (const fact of facts) expect(input.slice(fact.start, fact.end)).toBe(fact.text)
@@ -52,6 +52,14 @@ describe('facts and conservation', () => {
     expect(checkConservation('It weighed 5 kg.', 'It weighed 5 kg, then 5 kg.', []).added).toHaveLength(1)
   })
 
+  it.each([
+    ['ID', 'IDCode'], ['ID', 'readUUID'], ['ID', 'CaféID'], ['ID', 'IDé'],
+    ['Café', 'Cafés'], ['École', 'préÉcole'],
+  ])('flags a missing custom lock when %s only occurs inside %s', (term, word) => {
+    const lock = customFact(term)
+    expect(checkConservation(`Use the ${term}.`, `Use the ${word}.`, [lock])).toMatchObject({ pass: false, missing: [lock] })
+  })
+
   it('ignores punctuation outside links and around bracketed DOIs', () => {
     const input = 'See (https://example.org/a(b)). and (10.1000/xyz.)'
     const facts = extractFacts(input)
@@ -70,9 +78,9 @@ describe('facts and conservation', () => {
   })
 
   it('keeps a time when AM or PM formatting changes and flags a changed period', () => {
-    const input = 'The window runs from 9:30 A.M. (Alice will join) to 8:30 pm.'
+    const input = 'The window runs from 9:30 A.M. (Support will join) to 8:30 pm.'
     const facts = extractFacts(input)
-    const output = 'The window runs from 9:30 am (Alice will join) to 8:30 p.m.'
+    const output = 'The window runs from 9:30 am (Support will join) to 8:30 p.m.'
     expect(checkConservation(input, output, facts).pass).toBe(true)
     expect(checkConservation(input, output.replace('p.m.', 'a.m.'), facts).pass).toBe(false)
   })
@@ -123,11 +131,12 @@ describe('diagnosis', () => {
 })
 
 describe('sentence review', () => {
-  it('handles decimals, URLs, abbreviations, quotes, and bilingual paragraphs', () => {
-    const original = '  Dr. Hale used 3.14 kg (e.g. for testing). See https://example.org/v1.2.\r\n\r\n他说：“可以。”下一句！\n'
+  it.each(['Dr. X used', 'Fig. A shows'])('handles abbreviations in "%s", decimals, URLs, quotes, and bilingual paragraphs', (lead) => {
+    const first = `${lead} 3.14 kg (e.g. for testing).`
+    const original = `  ${first} See https://example.org/v1.2.\r\n\r\n他说：“可以。”下一句！\n`
     const split = splitSentences(original)
     expect(split.sentences.map((sentence) => sentence.text)).toEqual([
-      'Dr. Hale used 3.14 kg (e.g. for testing).', 'See https://example.org/v1.2.', '他说：“可以。”', '下一句！',
+      first, 'See https://example.org/v1.2.', '他说：“可以。”', '下一句！',
     ])
     expect(split.sentences[2].before).toBe('\r\n\r\n')
     expect(split.sentences.map((sentence) => sentence.before + sentence.text).join('') + split.tail).toBe(original)
@@ -199,7 +208,8 @@ it.each([
   ['The offset was −.5 m.', 'The offset was .5 m.', 'number', '−.5 m'],
   ['The speed reached 5km/h.', 'The speed reached 5km.', 'number', '5km/h'],
   ['We shipped to Paris.', 'We shipped to Rome.', 'name', 'Paris'],
-  ['北京大学去年增长百分之三。', '清华大学去年增长百分之五。', 'name', '北京大学'],
+  ['甲大学去年增长百分之三。', '乙大学去年增长百分之三。', 'name', '甲大学'],
+  ['北岸公司去年增长百分之三。', '南岸公司去年增长百分之三。', 'name', '北岸公司'],
   ['增幅为百分之三点五。', '增幅为百分之三点六。', 'percent', '百分之三点五'],
   ['会议定于二〇二六年三月五日。', '会议定于二〇二六年三月六日。', 'date', '二〇二六年三月五日'],
   ['See (https://example.org/a,b).', 'See (https://example.org/a,c).', 'url', 'https://example.org/a,b'],
