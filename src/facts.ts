@@ -17,40 +17,45 @@ const patterns: [FactKind, RegExp][] = [
   ['quote', /"[^"\n]+"|“[^”\n]+”|«[^»\n]+»|「[^」\n]+」|『[^』\n]+』/gu],
   ['name', /《[^》\n]+》|\b[A-Z][a-z]+(?:[ \t]+(?:[A-Z][a-z]+|[A-Z]{2,})){1,5}\b|\b[A-Z]{2,}\b/gu],
   ['name', /[\p{Script=Han}]{1,16}?(?:大学|学院|公司|银行|研究院|研究所|委员会|博物馆|图书馆)|(?<![\p{L}\p{N}_])\p{Lu}\p{Ll}{2,}(?![\p{L}\p{N}_])/gu],
-  ['number', new RegExp(String.raw`(?<![a-z0-9.])${number}(?:[ \t]*(?:km/h|m/s|kg|mg|km|cm|mm|mL|kWh|GB|MB|ms|m|g|s|h|L|°C|°F)(?![a-z0-9])|[ \t]*(?:公里|千米|厘米|毫米|公斤|千克|毫克|克|小时|分钟|秒|摄氏度|人|台|次|件|万|亿))?`, 'giu')],
+  ['number', new RegExp(String.raw`(?<![a-z0-9.])${number}(?:[ \t]*(?:km/h|m/s|kg|mg|km|cm|mm|mL|kWh|GB|MB|ms|m|g|s|h|L|°C|°F)(?![a-z0-9])|[ \t]*(?:公里|千米|厘米|毫米|公斤|千克|毫克|克|小时|分钟|秒|摄氏度|人|台|次|件|万|亿)|[\t\p{Zs}]*‰)?`, 'giu')],
 ]
 
 const nonNames = /^(?:In Conclusion|In Summary|To Sum Up|Last But Not Least)$/
 const nameLead = /^(?:The|A|An|This|That) /u
 const singleWord = /^\p{Lu}\p{Ll}+$/u
 const commonWord = /^(?:The|This|That|These|Those|And|But|For|With|From|Into|About|When|Where|Which|While|After|Before|Moreover|Firstly|Secondly|However|Therefore|Finally|Overall|Also|Then|Yes|Not|See|Note|Read|Its|Our|Your|They|She|His|Her|Their|Summary|Conclusion|English|Chinese)$/u
-function startsSentence(text: string, start: number) {
+function startsSentence(text: string, start: number, facts: Fact[]) {
   let newlines = 0
   let index = start - 1
   for (; index >= 0 && /[\s"'“”‘’«»「」『』([（)\]）]/u.test(text[index]); index--) {
     if (text[index] === '\n') newlines++
   }
-  return index < 0 || newlines >= 2 || /[.!?。！？]/u.test(text[index])
+  return index < 0 || newlines >= 2 || (
+    /[.!?。！？]/u.test(text[index]) &&
+    !facts.some((fact) => fact.kind === 'time' && fact.end === index + 1)
+  )
 }
-const terminal = /[.,!?;:]+$/u
+const terminal = /[.,!?;:]/u
 const brackets = new Map([[')', '('], [']', '['], ['}', '{'], ['）', '（'], ['】', '【']])
 
-function trimLink(value: string) {
-  const clean = value.replace(terminal, '')
+function trimLink(value: string, wrapper?: string) {
   const unpaired = new Set<number>()
   const openings = new Map<string, number>()
-  for (let i = 0; i < clean.length; i++) {
-    const char = clean[i]
+  for (let i = 0; i < value.length; i++) {
+    const char = value[i]
     const open = brackets.get(char)
     if (open) {
       const count = openings.get(open) ?? 0
       if (count) openings.set(open, count - 1)
-      else unpaired.add(i)
+      else {
+        if (open === wrapper) return value.slice(0, i)
+        unpaired.add(i)
+      }
     } else if (/[([{（【]/u.test(char)) openings.set(char, (openings.get(char) ?? 0) + 1)
   }
-  let end = clean.length
-  while (unpaired.has(end - 1)) end--
-  return clean.slice(0, end)
+  let end = value.length
+  while (end > 0 && (terminal.test(value[end - 1]) || unpaired.has(end - 1))) end--
+  return value.slice(0, end)
 }
 
 // One output code unit per input code unit keeps offsets tied to the original draft.
@@ -68,7 +73,10 @@ export function normalizeFact(text: string, kind: FactKind) {
   const folded = foldWidth(text).normalize('NFC').trim()
   if (kind === 'doi' || kind === 'email') return folded
   const spaced = folded.replace(/\s+/gu, ' ')
-  if (!['number', 'percent', 'currency', 'date', 'time'].includes(kind)) return spaced
+  if (kind === 'time') {
+    return spaced.replace(/([ap])\.?m\.?$/iu, (_, period: string) => period.toLowerCase() + 'm').replace(/ /gu, '')
+  }
+  if (!['number', 'percent', 'currency', 'date'].includes(kind)) return spaced
   return spaced.replace(/(?<=\d)[, ](?=\d{3}(?:\D|$))/gu, '')
     .replace(/−/gu, '-').replace(/ /gu, '')
 }
@@ -83,13 +91,16 @@ export function extractFacts(text: string): Fact[] {
   for (const [kind, pattern] of patterns) {
     for (const match of (kind === 'url' ? text : folded).matchAll(pattern)) {
       let value = match[0]
-      if (kind === 'url' || kind === 'doi') {
+      let start = match.index
+      if (kind === 'url') {
+        const wrapper = text[start - 1]
+        if (wrapper !== '<' || text[start + value.length] !== '>') value = trimLink(value, wrapper)
+      } else if (kind === 'doi') {
         value = trimLink(value)
       }
-      let start = match.index
       if (kind === 'name') {
         if (nonNames.test(value)) continue
-        if (singleWord.test(value) && (commonWord.test(value) || startsSentence(folded, start))) continue
+        if (singleWord.test(value) && (commonWord.test(value) || startsSentence(folded, start, facts))) continue
         if (/^\p{Script=Han}/u.test(value)) {
           const name = value.replace(/^.*(?:就读于|毕业于|任职于|来自|前往|参观|位于|在|与|到|由|赴|该)/u, '')
           if (name !== value) {
