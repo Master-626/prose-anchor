@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { assemble } from './assemble'
 import { checkConservation, conservationGroups } from './conservation'
 import { demos } from './demo'
@@ -30,6 +30,8 @@ const iconPaths = {
   file: 'M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10Zm0 0v7h7M8 14h8m-8 3h5',
   history: 'M3 11a9 9 0 1 1 2.6 7.4M3 5v6h6m3-4v5l3 2',
   check: 'm5 12 4 4L19 6',
+  plus: 'M5 12h14M12 5v14',
+  info: 'M12 11v5m0-8h.01M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Z',
   warning: 'M12 7v6m0 4h.01M10 3.9 2.8 17a2 2 0 0 0 1.7 3h15a2 2 0 0 0 1.7-3L14 3.9a2.3 2.3 0 0 0-4 0Z',
   arrow: 'M4 12h15m-6-6 6 6-6 6',
   chevron: 'm6 9 6 6 6-6',
@@ -82,7 +84,9 @@ function EmptyState({ icon, children, detail }: {
 
 type Diagnosis = ReturnType<typeof diagnose>
 function Score({ result, t }: { result: Diagnosis; t: Dictionary }) {
+  const id = useId()
   const band = result.score <= 20 ? 'low' : result.score <= 45 ? 'medium' : 'high'
+  const zones = { low: t.scoreClean, medium: t.scoreModerate, high: t.scoreHeavy }
   return <>
     <div className={'score ' + band}>
       <div className="score-dial" aria-hidden="true">
@@ -94,8 +98,13 @@ function Score({ result, t }: { result: Diagnosis; t: Dictionary }) {
         </svg>
         <strong>{result.score}<small>/100</small></strong>
       </div>
-      <span>{t.heuristic}</span>
-      <meter className="visually-hidden" min={0} max={100} value={result.score} aria-label={t.heuristic} />
+      <div className="score-caption" aria-hidden="true">
+        <strong className="score-zone" id={`${id}-zone`}>{zones[band]}</strong>
+        <span>{t.heuristic}</span>
+        <span id={`${id}-hint`}>{t.scoreHint}</span>
+      </div>
+      <meter className="visually-hidden" min={0} max={100} value={result.score} aria-label={t.heuristic}
+        aria-describedby={`${id}-zone ${id}-hint`} />
     </div>
     <div className="count-list">
       {categories.map((key) => <div key={key} className={'category-row ' + key}>
@@ -114,6 +123,11 @@ function Highlights({ text, result, t }: { text: string; result: Diagnosis; t: D
     <summary><span className="summary-label"><Icon name="chevron" />{t.highlights}</span>
       <span className="hit-count">{result.matches.length} {t.hits}</span></summary>
     <div className="details-content">{text ? <>
+      {result.matches.length > 0 && <ul className="highlight-legend" aria-hidden="true">
+        {categories.map((key) => <li className={`category-label ${key}`} key={key}>
+          <i className="dot" />{t[key]}
+        </li>)}
+      </ul>}
       <div className="marked-text" lang={result.language}>
         {boundaries.slice(0, -1).map((start, index) => {
           const end = boundaries[index + 1]
@@ -146,7 +160,7 @@ function Conservation({ title, result, t }: { title: string; result: ReturnType<
       <strong>{title} · {result.pass ? t.pass : t.fail}</strong></div>
     <dl>{conservationGroups(result)
       .map(([label, facts]) => <div key={label} className={`conservation-stat ${label}${facts.length ? ' populated' : ''}`}>
-        <dt>{t[label]} ({facts.length})</dt>
+        <dt><i className="dot" aria-hidden="true" /><span>{t[label]} (<b>{facts.length}</b>)</span></dt>
         {facts.length ? <dd className="conservation-facts">
           {label !== 'kept' && <span aria-hidden="true" className="fact-group-label">{t[label]}</span>}
           {facts.map((fact, index) => <FactChip text={fact} key={index} />)}
@@ -163,7 +177,9 @@ function SentenceDiff({ edit, rejected, t }: { edit: Edit; rejected: boolean; t:
   return <p className="diff-text">
     {edit.before?.text === edit.after?.text && <small>{t.format}</small>}
     {wordDiff(edit.before?.text ?? '', edit.after?.text ?? '').map((part, index) =>
-      part.kind === 'added' ? <ins key={index}>{part.text}</ins>
+      part.kind === 'added' ? <ins key={index}>
+        {/\S/u.test(part.text) && <Icon className="insertion-marker" name="plus" />}{part.text}
+      </ins>
         : part.kind === 'removed' ? <del key={index}>{part.text}</del>
           : <span key={index}>{part.text}</span>)}
   </p>
@@ -369,7 +385,7 @@ export default function App() {
     <header className="site-header"><div className="shell header-inner">
       <div className="brand"><Logo /><div><strong>ProseAnchor</strong><span>{t.tagline}</span></div></div>
       <div className="toolbar">
-        <button className="language-button" aria-label={t.language} onClick={() => {
+        <button aria-label={t.language} onClick={() => {
           const next = language === 'en' ? 'zh' : 'en'
           setLanguage(next)
           setPreference('language', next)
@@ -408,7 +424,7 @@ export default function App() {
 
       <section className="panel fact-panel">
         <h2><span className="section-icon"><Icon name="lock" /></span>{t.lockedFacts}</h2>
-        <p className="muted">{t.lockHelp}</p>
+        <p className="fact-help"><Icon name="info" /><span>{t.lockHelp}</span></p>
         <div className="fact-list">
           {facts.length ? facts.map((fact) => {
             const isLocked = !unlocked.has(fact.id)
@@ -478,8 +494,11 @@ export default function App() {
       {result && alignment && after && polishedCheck ? <>
         <section className="panel review">
           <div className="panel-head"><h2><span className="section-icon"><Icon name="edit" /></span>{t.review}</h2>
-            <div className="actions"><button onClick={() => setRejected(new Set())}>{t.acceptAll}</button>
-              <button onClick={() => setRejected(new Set(alignment.edits.flatMap((edit, index) => edit.changed ? [index] : [])))}>{t.rejectAll}</button></div>
+            <div className="actions">
+              <button className="decision-action decision-accept" onClick={() => setRejected(new Set())}><Icon name="check" />{t.acceptAll}</button>
+              <button className="decision-action decision-reject"
+                onClick={() => setRejected(new Set(alignment.edits.flatMap((edit, index) => edit.changed ? [index] : [])))}><Icon name="close" />{t.rejectAll}</button>
+            </div>
           </div>
           <p className="muted">{t.reviewHelp}</p>
           {result.canned && <p className="sample-label">{t.canned}</p>}
