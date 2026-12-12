@@ -47,6 +47,44 @@ it('renders the six highlight categories in both languages without duplicating t
   expect(labels()).toEqual(['惯用套话', '机械衔接', '重复总结', '冗余表达', '标点习惯', '泛化程度词'])
 })
 
+it('uses the singular highlight count for one match and updates it with the interface language', () => {
+  render(<App />)
+  const draft = screen.getByLabelText('Draft')
+  fireEvent.change(draft, { target: { value: 'Very clear.' } })
+  expect(screen.getByText('1 match')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Interface language' }))
+  expect(screen.getByText('1 处匹配')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '界面语言' }))
+  fireEvent.change(draft, { target: { value: 'Really very clear.' } })
+  expect(screen.getByText('2 matches')).toBeTruthy()
+  fireEvent.change(draft, { target: { value: '' } })
+  expect(screen.getByText('0 matches')).toBeTruthy()
+})
+
+it('draws no filled arc at zero and a full arc at 100', () => {
+  const { container } = render(<App />)
+  const draft = screen.getByLabelText('Draft')
+  fireEvent.change(draft, { target: { value: 'The pilot ended.' } })
+  expect(screen.getByRole('meter')).toHaveProperty('value', 0)
+  expect(container.querySelector('.score-track')).toBeTruthy()
+  expect(container.querySelector('.score-fill')).toBeNull()
+  fireEvent.change(draft, { target: { value: 'very '.repeat(12) } })
+  expect(screen.getByRole('meter')).toHaveProperty('value', 100)
+  expect(container.querySelector('.score-fill')?.getAttribute('stroke-dasharray')).toBe('100 0')
+})
+
+it.each([[20, 'Clean'], [21, 'Moderate'], [45, 'Moderate'], [46, 'Heavy']] as const)(
+  'keeps the dial and native meter in the same zone at %i', (score, zone) => {
+    render(<App />)
+    // Each “very” contributes one point in a 100-word draft.
+    const value = 'very '.repeat(score) + 'clear '.repeat(100 - score)
+    fireEvent.change(screen.getByLabelText('Draft'), { target: { value } })
+    const meter = screen.getByRole('meter', { description: zone + ' Lower is better' })
+    expect(meter).toMatchObject({ value: score, low: 20.5, high: 45, optimum: 0 })
+    expect(screen.getByText(zone)).toBeTruthy()
+  },
+)
+
 it('reports the clean and heavy score zones when the draft changes', () => {
   const { container } = render(<App />)
   const draft = screen.getByLabelText('Draft')
@@ -56,6 +94,88 @@ it('reports the clean and heavy score zones when the draft changes', () => {
   fireEvent.change(draft, { target: { value: 'Firstly, secondly, thirdly.' } })
   expect(screen.getByText('Heavy')).toBeTruthy()
   expect(container.querySelector('.highlight-legend')).toBeTruthy()
+})
+
+it('distinguishes the review meters and keeps the text language separate from the interface', () => {
+  render(<App />)
+  fireEvent.click(screen.getByRole('button', { name: '中文示例' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Polish sample' }))
+  expect(screen.getByRole('meter', { name: /Draft diagnosis · Slop score/u })).toHaveProperty('value', diagnose(demos.zh.draft).score)
+  expect(screen.getByRole('meter', { name: /Polished diagnosis · Slop score/u })).toHaveProperty('value', 0)
+  expect(screen.getByLabelText('Final text').lang).toBe('zh')
+  const edits = within(screen.getByRole('list', { name: 'Sentence changes' }))
+  expect(edits.getAllByRole('deletion')[0].lang).toBe('zh')
+  fireEvent.click(edits.getByRole('button', { name: 'Reject 1' }))
+  expect(edits.getByText(splitSentences(demos.zh.draft).sentences[0].text).lang).toBe('zh')
+  fireEvent.click(screen.getByRole('button', { name: 'Interface language' }))
+  expect(screen.getByRole('meter', { name: /润色稿诊断 · 套话评分/u })).toHaveProperty('value', 0)
+})
+
+it('updates the final diagnosis after individual and bulk decisions in both interfaces', () => {
+  render(<App />)
+  expect(screen.queryByText('View final diagnosis')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Polish sample' }))
+  const summary = screen.getByText('View final diagnosis')
+  const details = summary.closest('details')!
+  expect(details.open).toBe(false)
+  expect(summary.closest('summary')?.textContent).toContain('0/100')
+  fireEvent.click(summary)
+  expect(details.open).toBe(true)
+  const diagnosis = within(details)
+  expect(diagnosis.getByRole('meter', { name: /Final diagnosis/u, description: 'Clean Lower is better' })).toHaveProperty('value', 0)
+  fireEvent.click(screen.getByRole('button', { name: 'Reject 1' }))
+  const final = screen.getByLabelText<HTMLTextAreaElement>('Final text')
+  const score = diagnose(final.value).score
+  expect(diagnosis.getByRole('meter')).toHaveProperty('value', score)
+  expect(summary.closest('summary')?.textContent).toContain(score + '/100')
+  expect(diagnosis.getByText('Stock phrases').nextElementSibling?.textContent).toBe('2')
+  fireEvent.click(screen.getByRole('button', { name: 'Interface language' }))
+  expect(diagnosis.getByText('查看终稿诊断')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '全部拒绝' }))
+  expect(diagnosis.getByRole('meter', { name: /终稿诊断/u, description: '中等 分数越低越好' }))
+    .toHaveProperty('value', diagnose(demos.en.draft).score)
+  fireEvent.click(screen.getByRole('button', { name: '全部接受' }))
+  expect(diagnosis.getByRole('meter')).toHaveProperty('value', 0)
+  expect(diagnosis.getByText('惯用套话').nextElementSibling?.textContent).toBe('0')
+})
+
+it('clears copy feedback when decisions change, even if a copy is still pending', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  vi.stubGlobal('navigator', { clipboard: { writeText } })
+  render(<App />)
+  fireEvent.click(screen.getByRole('button', { name: 'Polish sample' }))
+  const copy = screen.getByRole('button', { name: 'Copy' })
+  fireEvent.click(copy)
+  expect(await screen.findByText('Final text copied.')).toBeTruthy()
+  expect(writeText).toHaveBeenCalledWith(demos.en.polished)
+  fireEvent.click(screen.getByRole('button', { name: 'Reject 1' }))
+  expect(screen.queryAllByText('Final text copied.')).toHaveLength(0)
+
+  await act(async () => {
+    fireEvent.click(copy)
+    fireEvent.click(screen.getByRole('button', { name: 'Accept all' }))
+  })
+  expect(screen.queryAllByText('Final text copied.')).toHaveLength(0)
+})
+
+it.each([
+  { changeDecision: true, finishFirst: 'resolve' },
+  { changeDecision: false, finishFirst: 'reject' },
+] as const)('keeps newer copy feedback when the first write settles last ($finishFirst, changeDecision=$changeDecision)', async ({ changeDecision, finishFirst }) => {
+  const pending: { resolve: () => void; reject: () => void }[] = []
+  const writeText = vi.fn(() => new Promise<void>((resolve, reject) => pending.push({ resolve, reject })))
+  vi.stubGlobal('navigator', { clipboard: { writeText } })
+  render(<App />)
+  fireEvent.click(screen.getByRole('button', { name: 'Polish sample' }))
+  const copy = screen.getByRole('button', { name: 'Copy' })
+  fireEvent.click(copy)
+  if (changeDecision) fireEvent.click(screen.getByRole('button', { name: 'Reject 1' }))
+  fireEvent.click(copy)
+
+  await act(async () => pending[1].resolve())
+  expect(screen.getByText('Final text copied.')).toBeTruthy()
+  await act(async () => pending[0][finishFirst]())
+  expect(screen.getByText('Final text copied.')).toBeTruthy()
 })
 
 it('runs the complete keyless English demo and allows rejecting every edit', () => {
