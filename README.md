@@ -6,11 +6,11 @@ ProseAnchor is an open-source static editor for polishing English and Chinese AI
 
 ## How it works
 
-1. **Diagnose.** Paste a draft. Local rules highlight stock phrases, mechanical transitions, repetitive endings, filler, punctuation habits, and generic intensifiers. The slop score is a rough, length-adjusted heuristic.
-2. **Lock facts.** Review extracted amounts, dates, times, links, references, quotations, and likely names. Per-mille figures such as `2.5‰` are locked with their symbol, even with horizontal spacing before it. Toggle individual locks or add a custom term.
+1. **Diagnose.** Paste a draft. Use the legend to identify stock phrases, mechanical transitions, repetitive endings, filler, punctuation habits, and generic intensifiers highlighted by local rules. The slop score is a rough, length-adjusted estimate. Lower is better. The zones are **Clean** (0–20), **Moderate** (21–45), and **Heavy** (46–100).
+2. **Lock facts.** Review extracted amounts, dates, times, links, references, quotations, and likely names. Per-mille figures such as `2.5‰` are locked with their symbol, even with horizontal spacing before it. Toggle individual locks or add a custom term. A custom lock on `ID` requires it to stand apart from Latin letters, digits (0–9), and underscores. Neither `IDCode` nor `CaféID` counts.
 3. **Polish.** Choose Keep tone, Concise, or Formal. The editing prompt includes the locked wording and asks the model to preserve the meaning.
 4. **Check conservation.** Compare kept facts, likely replacements, dropped facts, and added facts. Compare diagnosis counts for the draft and polished text.
-5. **Review sentences.** Inspect the inline diff and accept or reject each edit. The app rechecks the assembled final text. Copy or download it as plain text or Markdown, or download a Markdown or standalone HTML report with the checks and decisions.
+5. **Review sentences.** Inspect the inline diff and accept or reject edits individually or all at once. The app rechecks the final text after each decision. Select **View final diagnosis** below the export buttons to see the updated score, zone, and counts by category. Copy the text, download it as plain text or Markdown, or export a Markdown or standalone HTML report with the checks and decisions.
 
 The editor has an English and Chinese interface, automatic or manual light/dark appearance, and a responsive layout.
 
@@ -22,7 +22,7 @@ Without an API key, the editor opens with an English sample. You can also load a
 
 Open **Settings** and enter a model ID and your own API key.
 
-- **OpenAI-compatible chat completions** accepts a custom base URL or full chat completions URL. Presets cover OpenAI, DeepSeek, and OpenRouter. Choose a model available to your key. Custom endpoints require HTTPS or local HTTP.
+- **OpenAI-compatible chat completions** accepts a custom base URL or full chat completions URL. If you enter `https://api.example.org`, the app sends requests to `https://api.example.org/chat/completions`. Presets cover OpenAI, DeepSeek, and OpenRouter. Choose a model available to your key. Custom endpoints require HTTPS or local HTTP.
 - **Google Gemini** uses the generative language REST endpoint.
 - **Anthropic** uses the Messages API with the `anthropic-dangerous-direct-browser-access` header.
 
