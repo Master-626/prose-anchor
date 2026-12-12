@@ -7,7 +7,7 @@ ProseAnchor is an open-source static editor for polishing English and Chinese AI
 ## How it works
 
 1. **Diagnose.** Paste a draft. Local rules highlight stock phrases, mechanical transitions, repetitive endings, filler, punctuation habits, and generic intensifiers. The slop score is a rough, length-adjusted heuristic.
-2. **Lock facts.** Review extracted amounts, dates, times, links, references, quotations, and likely names. Toggle individual locks or add a custom term.
+2. **Lock facts.** Review extracted amounts, dates, times, links, references, quotations, and likely names. Per-mille figures such as `2.5‰` are locked with their symbol, even with horizontal spacing before it. Toggle individual locks or add a custom term.
 3. **Polish.** Choose Keep tone, Concise, or Formal. The editing prompt includes the locked wording and asks the model to preserve the meaning.
 4. **Check conservation.** Compare kept facts, likely replacements, dropped facts, and added facts. Compare diagnosis counts for the draft and polished text.
 5. **Review sentences.** Inspect the inline diff and accept or reject each edit. The app rechecks the assembled final text. Copy or download it as plain text or Markdown, or download a Markdown or standalone HTML report with the checks and decisions.

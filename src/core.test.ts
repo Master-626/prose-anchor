@@ -52,6 +52,48 @@ describe('facts and conservation', () => {
     expect(checkConservation('It weighed 5 kg.', 'It weighed 5 kg, then 5 kg.', []).added).toHaveLength(1)
   })
 
+  it('ignores punctuation outside links and around bracketed DOIs', () => {
+    const input = 'See (https://example.org/a(b)). and (10.1000/xyz.)'
+    const facts = extractFacts(input)
+    expect(facts).toMatchObject([
+      { kind: 'url', text: 'https://example.org/a(b)' },
+      { kind: 'doi', text: '10.1000/xyz' },
+    ])
+    expect(checkConservation(input, 'See https://example.org/a(b) and 10.1000/xyz.', facts).pass).toBe(true)
+  })
+
+  it.each(['(URL)', '<URL>'])('locks a trailing period inside %s delimiters', (wrapper) => {
+    const input = 'See ' + wrapper.replace('URL', 'https://example.org/report.') + '.'
+    const facts = extractFacts(input)
+    expect(facts).toMatchObject([{ kind: 'url', text: 'https://example.org/report.' }])
+    expect(checkConservation(input, input.replace('report.', 'report'), facts).pass).toBe(false)
+  })
+
+  it('keeps a time when AM or PM formatting changes and flags a changed period', () => {
+    const input = 'The window runs from 9:30 A.M. (Alice will join) to 8:30 pm.'
+    const facts = extractFacts(input)
+    const output = 'The window runs from 9:30 am (Alice will join) to 8:30 p.m.'
+    expect(checkConservation(input, output, facts).pass).toBe(true)
+    expect(checkConservation(input, output.replace('p.m.', 'a.m.'), facts).pass).toBe(false)
+  })
+
+  it.each(['\u00a0', '\u202f'])('locks per-mille figures with Unicode spacing (%j)', (space) => {
+    const input = `变化率为2.5${space}‰。`
+    const facts = extractFacts(input)
+    expect(facts).toMatchObject([{ kind: 'number', text: `2.5${space}‰` }])
+    expect(checkConservation(input, '变化率为2.5‰。', facts).pass).toBe(true)
+    expect(checkConservation(input, '变化率为2.5。', facts).pass).toBe(false)
+  })
+
+  it('locks per-mille figures with their symbol and preserves original offsets', () => {
+    const input = '变化率为−２．５ ‰。'
+    const facts = extractFacts(input)
+    expect(facts).toMatchObject([{ kind: 'number', text: '−２．５ ‰', start: 4, end: 10 }])
+    expect(checkConservation(input, '变化率为-2.5‰。', facts).pass).toBe(true)
+    expect(checkConservation(input, '变化率为-2.5。', facts).pass).toBe(false)
+    expect(checkConservation(input, '变化率为-2.5%。', facts).pass).toBe(false)
+  })
+
   it.each(['en', 'zh'] as const)('passes the %s canned conservation check', (lang) => {
     const { draft, polished } = demos[lang]
     expect(checkConservation(draft, polished, extractFacts(draft))).toMatchObject({ pass: true, missing: [], added: [] })
