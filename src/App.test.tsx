@@ -1,9 +1,11 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
 import App from './App'
 import { demos } from './demo'
+import { diagnose } from './diagnose'
 import { listHistory } from './history'
+import { splitSentences } from './sentences'
 import { defaults, keyName, saveSettings } from './settings'
 
 beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()))
@@ -13,6 +15,21 @@ afterEach(() => {
   vi.unstubAllGlobals()
   localStorage.clear()
   sessionStorage.clear()
+})
+
+it('shows the workflow in both languages and exposes the native diagnosis meter', () => {
+  render(<App />)
+  const steps = within(screen.getByRole('list', { name: 'Editing workflow' }))
+  expect(steps.getAllByRole('listitem')).toHaveLength(3)
+  for (const label of ['Diagnose', 'Lock facts', 'Review']) expect(steps.getByText(label)).toBeTruthy()
+  expect(steps.queryByRole('button')).toBeNull()
+  expect(screen.getByRole('meter', { name: 'Slop score · rough local heuristic' }))
+    .toHaveProperty('value', diagnose(demos.en.draft).score)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Interface language' }))
+  const chineseSteps = within(screen.getByRole('list', { name: '编辑流程' }))
+  for (const label of ['诊断', '锁定事实', '审阅']) expect(chineseSteps.getByText(label)).toBeTruthy()
+  expect(screen.getByRole('meter', { name: '套话评分 · 本地规则粗略估算' })).toBeTruthy()
 })
 
 it('runs the complete keyless English demo and allows rejecting every edit', () => {
@@ -26,6 +43,22 @@ it('runs the complete keyless English demo and allows rejecting every edit', () 
   expect(screen.getByText('Canned sample · no model was called')).toBeTruthy()
   expect(screen.getByLabelText('Final text')).toHaveProperty('value', demos.en.polished)
   expect(screen.getAllByText(/conservation check passed/i)).toHaveLength(2)
+
+  const edits = within(screen.getByRole('list', { name: 'Sentence changes' }))
+  const firstEdit = edits.getAllByRole('listitem')[0]
+  const accept = within(firstEdit).getByRole('button', { name: 'Accept 1' })
+  const reject = within(firstEdit).getByRole('button', { name: 'Reject 1' })
+  expect(accept.getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(reject)
+  expect(reject.getAttribute('aria-pressed')).toBe('true')
+  expect(firstEdit.classList.contains('rejected')).toBe(true)
+  expect(within(firstEdit).getByText('Original')).toBeTruthy()
+  expect(within(firstEdit).getByText(splitSentences(demos.en.draft).sentences[0].text)).toBeTruthy()
+  expect(firstEdit.querySelector('del, ins')).toBeNull()
+  fireEvent.click(accept)
+  expect(accept.getAttribute('aria-pressed')).toBe('true')
+  expect(firstEdit.querySelector('del')).toBeTruthy()
+
   fireEvent.click(screen.getByRole('button', { name: 'Reject all' }))
   expect(screen.getByLabelText('Final text')).toHaveProperty('value', demos.en.draft)
   expect(fetcher).not.toHaveBeenCalled()
