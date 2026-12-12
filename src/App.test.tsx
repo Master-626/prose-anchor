@@ -59,6 +59,16 @@ it('preserves one unlocked occurrence through trailing and offset edits and relo
   expect(screen.getByRole('button', { name: 'Percentage · 19%' }).getAttribute('aria-pressed')).toBe('true')
 })
 
+it('shows a per-mille figure as a toggleable number lock in both interface languages', () => {
+  render(<App />)
+  fireEvent.change(screen.getByLabelText('Draft'), { target: { value: 'The rate is 2.5‰.' } })
+  const lock = screen.getByRole('button', { name: 'Number · 2.5‰' })
+  expect(lock.getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(lock)
+  fireEvent.click(screen.getByRole('button', { name: 'Interface language' }))
+  expect(screen.getByRole('button', { name: '数字 · 2.5‰' }).getAttribute('aria-pressed')).toBe('false')
+})
+
 it.each([true, false])('invalidates a forgotten remembered key (storage event delivered: %s)', (notify) => {
   const fetcher = vi.fn()
   vi.stubGlobal('fetch', fetcher)
