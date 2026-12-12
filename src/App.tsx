@@ -83,18 +83,20 @@ function EmptyState({ icon, children, detail }: {
 }
 
 type Diagnosis = ReturnType<typeof diagnose>
-function Score({ result, t }: { result: Diagnosis; t: Dictionary }) {
+const moderateMin = 21
+const moderateMax = 45
+
+function Score({ result, t, context }: { result: Diagnosis; t: Dictionary; context?: string }) {
   const id = useId()
-  const band = result.score <= 20 ? 'low' : result.score <= 45 ? 'medium' : 'high'
+  const band = result.score < moderateMin ? 'low' : result.score <= moderateMax ? 'medium' : 'high'
   const zones = { low: t.scoreClean, medium: t.scoreModerate, high: t.scoreHeavy }
   return <>
     <div className={'score ' + band}>
       <div className="score-dial" aria-hidden="true">
         <svg viewBox="0 0 100 100" fill="none">
           <circle className="score-track" cx="50" cy="50" r="43" />
-          <circle className="score-fill" cx="50" cy="50" r="43" pathLength="100"
-            strokeDasharray={result.score ? `${result.score} ${100 - result.score}` : undefined}
-            transform="rotate(-90 50 50)" />
+          {result.score > 0 && <circle className="score-fill" cx="50" cy="50" r="43" pathLength="100"
+            strokeDasharray={`${result.score} ${100 - result.score}`} transform="rotate(-90 50 50)" />}
         </svg>
         <strong>{result.score}<small>/100</small></strong>
       </div>
@@ -103,7 +105,8 @@ function Score({ result, t }: { result: Diagnosis; t: Dictionary }) {
         <span>{t.heuristic}</span>
         <span id={`${id}-hint`}>{t.scoreHint}</span>
       </div>
-      <meter className="visually-hidden" min={0} max={100} value={result.score} aria-label={t.heuristic}
+      <meter className="visually-hidden" min={0} max={100} low={20.5} high={moderateMax} optimum={0}
+        value={result.score} aria-label={context ? context + ' · ' + t.heuristic : t.heuristic}
         aria-describedby={`${id}-zone ${id}-hint`} />
     </div>
     <div className="count-list">
@@ -116,14 +119,15 @@ function Score({ result, t }: { result: Diagnosis; t: Dictionary }) {
 }
 
 function Highlights({ text, result, t }: { text: string; result: Diagnosis; t: Dictionary }) {
+  const count = result.matches.length
   const boundaries = [...new Set([0, text.length, ...result.matches.flatMap((match) => [match.start, match.end])])].sort((a, b) => a - b)
   let nextMatch = 0
   let active: Diagnosis['matches'] = []
   return <details className="highlights" open>
     <summary><span className="summary-label"><Icon name="chevron" />{t.highlights}</span>
-      <span className="hit-count">{result.matches.length} {t.hits}</span></summary>
+      <span className="hit-count">{count} {count === 1 ? t.hit : t.hits}</span></summary>
     <div className="details-content">{text ? <>
-      {result.matches.length > 0 && <ul className="highlight-legend" aria-hidden="true">
+      {count > 0 && <ul className="highlight-legend" aria-hidden="true">
         {categories.map((key) => <li className={`category-label ${key}`} key={key}>
           <i className="dot" />{t[key]}
         </li>)}
@@ -132,13 +136,13 @@ function Highlights({ text, result, t }: { text: string; result: Diagnosis; t: D
         {boundaries.slice(0, -1).map((start, index) => {
           const end = boundaries[index + 1]
           active = active.filter((match) => match.end > start)
-          while (nextMatch < result.matches.length && result.matches[nextMatch].start <= start) active.push(result.matches[nextMatch++])
+          while (nextMatch < count && result.matches[nextMatch].start <= start) active.push(result.matches[nextMatch++])
           const part = text.slice(start, end)
           return active.length ? <mark key={start} className={active[0].rule.category}
             title={active.map(({ rule }) => rule.explanation + ' ' + rule.suggestion).join('\n')}>{part}</mark> : <span key={start}>{part}</span>
         })}
       </div>
-      {result.matches.length > 0 ? <details className="match-list">
+      {count > 0 ? <details className="match-list">
         <summary><Icon name="chevron" />{t.showDetails}</summary>
         <ul className="details-content" role="list">{result.matches.map(({ start, text, rule }) => <li key={rule.id + start}>
           <span className={'category-label ' + rule.category}><i className="dot" aria-hidden="true" />{t[rule.category]}</span> <strong>{text}</strong>
@@ -169,19 +173,21 @@ function Conservation({ title, result, t }: { title: string; result: ReturnType<
   </div>
 }
 
-function SentenceDiff({ edit, rejected, t }: { edit: Edit; rejected: boolean; t: Dictionary }) {
-  if (!edit.changed) return <p className="diff-text">{edit.after?.text}</p>
+function SentenceDiff({ edit, rejected, t, draftLang, polishedLang }: {
+  edit: Edit; rejected: boolean; t: Dictionary; draftLang: Language; polishedLang: Language
+}) {
+  if (!edit.changed) return <p className="diff-text" lang={polishedLang}>{edit.after?.text}</p>
   if (rejected) return <p className="diff-text">{edit.before
-    ? <><small className="original-label">{t.original}</small>{' '}<span>{edit.before.text}</span></>
+    ? <><small className="original-label">{t.original}</small>{' '}<span lang={draftLang}>{edit.before.text}</span></>
     : <small>{t.additionSkipped}</small>}</p>
   return <p className="diff-text">
     {edit.before?.text === edit.after?.text && <small>{t.format}</small>}
     {wordDiff(edit.before?.text ?? '', edit.after?.text ?? '').map((part, index) =>
-      part.kind === 'added' ? <ins key={index}>
+      part.kind === 'added' ? <ins key={index} lang={polishedLang}>
         {/\S/u.test(part.text) && <Icon className="insertion-marker" name="plus" />}{part.text}
       </ins>
-        : part.kind === 'removed' ? <del key={index}>{part.text}</del>
-          : <span key={index}>{part.text}</span>)}
+        : part.kind === 'removed' ? <del key={index} lang={draftLang}>{part.text}</del>
+          : <span key={index} lang={polishedLang}>{part.text}</span>)}
   </p>
 }
 
@@ -258,6 +264,8 @@ export default function App() {
   const [historyError, setHistoryError] = useState(false)
   const historyQueue = useRef(Promise.resolve())
   const [rejected, setRejected] = useState(new Set<number>())
+  const latestCopy = useRef(0)
+  const [copyNotice, setCopyNotice] = useState<{ decisions: ReadonlySet<number>; message: 'copied' | 'copyFailure' }>()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<keyof Dictionary | ''>('')
@@ -287,6 +295,8 @@ export default function App() {
   const locked = useMemo(() => facts.filter((fact) => !unlocked.has(fact.id)), [facts, unlocked])
   const alignment = useMemo(() => result ? alignSentences(input, result.text) : null, [input, result])
   const final = useMemo(() => alignment ? assemble(alignment, rejected) : '', [alignment, rejected])
+  // Each decision or new review replaces the set, invalidating even a pending copy.
+  const copyMessage = copyNotice?.decisions === rejected ? t[copyNotice.message] : ''
   const after = useMemo(() => result && diagnose(result.text), [result])
   const finalDiagnosis = useMemo(() => diagnose(final), [final])
   const polishedCheck = useMemo(() => result && checkConservation(input, result.text, locked), [input, result, locked])
@@ -503,16 +513,16 @@ export default function App() {
           <p className="muted">{t.reviewHelp}</p>
           {result.canned && <p className="sample-label">{t.canned}</p>}
           <Conservation title={t.polishedCheck} result={polishedCheck} t={t} />
-          <div className="review-scores"><div className="score-card"><h3>{t.analysis}</h3><Score result={before} t={t} /></div>
+          <div className="review-scores"><div className="score-card"><h3>{t.analysis}</h3><Score result={before} t={t} context={t.analysis} /></div>
             <span className="score-arrow"><Icon name="arrow" /></span>
-            <div className="score-card"><h3>{t.polishedAnalysis}</h3><Score result={after} t={t} /></div></div>
+            <div className="score-card"><h3>{t.polishedAnalysis}</h3><Score result={after} t={t} context={t.polishedAnalysis} /></div></div>
           <ol className="edits" role="list" aria-label={t.changes}>
             {alignment.edits.map((edit, index) => {
               const isRejected = rejected.has(index)
               const state = edit.changed ? (isRejected ? 'rejected' : 'accepted') : 'unchanged'
               return <li key={index} className={state}>
                 <span className="edit-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
-                <SentenceDiff edit={edit} rejected={isRejected} t={t} />
+                <SentenceDiff edit={edit} rejected={isRejected} t={t} draftLang={before.language} polishedLang={after.language} />
                 {edit.changed && <div className="edit-toggle">
                   <button aria-pressed={!isRejected} aria-label={t.accept + ' ' + (index + 1)}
                     onClick={() => setRejected((current) => new Set([...current].filter((item) => item !== index)))}><Icon name="check" />{t.accept}</button>
@@ -526,18 +536,26 @@ export default function App() {
         <section className="panel final-panel">
           <h2><span className="section-icon"><Icon name="file" /></span>{t.final}</h2>
           <Conservation title={t.finalCheck} result={finalCheck} t={t} />
-          <textarea aria-label={t.final} readOnly value={final} />
+          <textarea aria-label={t.final} lang={finalDiagnosis.language} readOnly value={final} />
           <div className="actions export-actions">
             <button className="primary" onClick={async () => {
-              try { await navigator.clipboard.writeText(final); setStatus('copied') }
-              catch { setStatus('copyFailure') }
+              const request = ++latestCopy.current
+              let message: 'copied' | 'copyFailure' = 'copied'
+              try { await navigator.clipboard.writeText(final) }
+              catch { message = 'copyFailure' }
+              if (request === latestCopy.current) setCopyNotice({ decisions: rejected, message })
             }}><Icon name="copy" />{t.copy}</button>
             <button onClick={() => download(final, 'prose-anchor.txt', 'text/plain')}>{t.downloadTxt}</button>
             <button onClick={() => download(final, 'prose-anchor.md', 'text/markdown')}>{t.downloadMd}</button>
             <button className="ghost" onClick={() => exportReport('md')}>{t.reportMd}</button>
             <button className="ghost" onClick={() => exportReport('html')}>{t.reportHtml}</button>
           </div>
-          {(status === 'copied' || status === 'copyFailure') && <p className="muted">{t[status]}</p>}
+          <p role="status" className={copyMessage ? 'muted' : undefined}>{copyMessage}</p>
+          <details className="final-diagnosis">
+            <summary><span className="summary-label"><Icon name="chevron" />{t.showFinalDiagnosis}</span>
+              <span className="hit-count">{finalDiagnosis.score}/100</span></summary>
+            <div className="details-content"><Score result={finalDiagnosis} t={t} context={t.finalAnalysis} /></div>
+          </details>
         </section>
       </> : <div className="review-empty"><EmptyState icon="edit" detail={t.reviewEmptyHelp}>{t.reviewEmpty}</EmptyState></div>}
     </main>

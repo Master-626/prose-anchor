@@ -489,8 +489,8 @@ summary:hover { background: var(--accent-surface); }
 details[open] > summary > .summary-label > svg, .match-list[open] > summary > svg, .history[open] > summary > svg {
   transform: rotate(180deg);
 }
-.highlights { margin-top: var(--space-4); border-top: 1px solid var(--line); padding-top: var(--space-1); }
-.highlights summary { padding-inline: var(--space-2); }
+.highlights, .final-diagnosis { margin-top: var(--space-4); border-top: 1px solid var(--line); padding-top: var(--space-1); }
+.highlights summary, .final-diagnosis summary { padding-inline: var(--space-2); }
 .marked-text, .diff-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .975rem; line-height: 1.65; }
 .marked-text {
   padding: var(--space-3) var(--space-4);
@@ -1027,6 +1027,13 @@ dialog p[role="alert"], .history p[role="alert"] { padding: var(--space-2); marg
 }
 @media (min-width: 701px) {
   .diagnosis .score { margin-top: calc(var(--space-4) + var(--space-2) + 1.5 * .875rem); }
+  .final-diagnosis .details-content {
+    display: grid;
+    grid-template-columns: minmax(15.5rem, 1fr) 2fr;
+    align-items: center;
+    gap: var(--workspace-gap);
+  }
+  .final-diagnosis .score { margin-block: 0; }
 }
 @media (min-width: 1024px) and (min-height: 560px) {
   .diagnosis { position: sticky; top: var(--workspace-gap); }

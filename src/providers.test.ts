@@ -9,6 +9,13 @@ const draft = 'It reached 10%.'
 const locked = [customFact('10%')]
 
 describe('providers', () => {
+  it.each(['https://chosen.example', 'https://chosen.example/', 'https://chosen.example/chat/completions/'])(
+    'builds a single chat completions path from %s', (base) => {
+      const request = buildRequest({ ...defaults, base, key }, buildPrompt(draft, locked, 'keep'))
+      expect(request.url).toBe('https://chosen.example/chat/completions')
+    },
+  )
+
   it('sends compatible chat completions to the chosen endpoint using only Authorization', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(response({ choices: [{ message: { content: 'Revised text: It reached 10%.' } }] }))
     const result = await polish({ ...defaults, base: 'https://chosen.example/v1/', model: 'choice', key }, draft, locked, 'keep', { fetcher })

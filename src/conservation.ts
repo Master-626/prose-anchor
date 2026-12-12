@@ -37,8 +37,9 @@ function bySentence(edits: Edit[], facts: Fact[], side: 'before' | 'after') {
 function hasCustomTerm(text: string, fact: Fact) {
   const term = normalizeFact(fact.text, 'custom')
   const escaped = term.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
-  const left = /^[a-z0-9]/iu.test(term) ? '(?<![a-z0-9_])' : ''
-  const right = /[a-z0-9]$/iu.test(term) ? '(?![a-z0-9_])' : ''
+  const wordChar = String.raw`[\p{Script=Latin}0-9_]`
+  const left = /^[\p{Script=Latin}0-9]/u.test(term) ? `(?<!${wordChar})` : ''
+  const right = /[\p{Script=Latin}0-9]$/u.test(term) ? `(?!${wordChar})` : ''
   return term.length > 0 && new RegExp(left + escaped + right, 'u').test(text)
 }
 

@@ -52,8 +52,8 @@ export function buildRequest(settings: Settings, prompt: ReturnType<typeof build
   }
   if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) ||
     url.username || url.password || url.search || url.hash) throw new PolishError('endpoint')
-  url.pathname = url.pathname.replace(/\/+$/u, '')
-  if (!url.pathname.endsWith('/chat/completions')) url.pathname += '/chat/completions'
+  const path = url.pathname.replace(/\/+$/u, '')
+  url.pathname = path.endsWith('/chat/completions') ? path : path + '/chat/completions'
   headers.Authorization = 'Bearer ' + key
   return { url: url.href, headers,
     body: { model: model.trim(), messages: [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }] } }
