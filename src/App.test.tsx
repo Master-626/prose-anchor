@@ -23,13 +23,39 @@ it('shows the workflow in both languages and exposes the native diagnosis meter'
   expect(steps.getAllByRole('listitem')).toHaveLength(3)
   for (const label of ['Diagnose', 'Lock facts', 'Review']) expect(steps.getByText(label)).toBeTruthy()
   expect(steps.queryByRole('button')).toBeNull()
-  expect(screen.getByRole('meter', { name: 'Slop score · rough local heuristic' }))
-    .toHaveProperty('value', diagnose(demos.en.draft).score)
+  expect(screen.getByRole('meter', {
+    name: 'Slop score · rough local heuristic', description: 'Moderate Lower is better',
+  })).toHaveProperty('value', diagnose(demos.en.draft).score)
+  expect(screen.getByText('Moderate')).toBeTruthy()
+  expect(screen.getByText('Lower is better')).toBeTruthy()
 
   fireEvent.click(screen.getByRole('button', { name: 'Interface language' }))
   const chineseSteps = within(screen.getByRole('list', { name: '编辑流程' }))
   for (const label of ['诊断', '锁定事实', '审阅']) expect(chineseSteps.getByText(label)).toBeTruthy()
-  expect(screen.getByRole('meter', { name: '套话评分 · 本地规则粗略估算' })).toBeTruthy()
+  expect(screen.getByRole('meter', { name: '套话评分 · 本地规则粗略估算', description: '中等 分数越低越好' })).toBeTruthy()
+  expect(screen.getByText('中等')).toBeTruthy()
+  expect(screen.getByText('分数越低越好')).toBeTruthy()
+})
+
+it('renders the six highlight categories in both languages without duplicating the diagnosis in the accessibility tree', () => {
+  const { container } = render(<App />)
+  const legend = container.querySelector('.highlight-legend')!
+  expect(legend.getAttribute('aria-hidden')).toBe('true')
+  const labels = () => Array.from(legend.children, (item) => item.textContent)
+  expect(labels()).toEqual(['Stock phrases', 'Transitions', 'Recaps', 'Filler', 'Punctuation habits', 'Intensifiers'])
+  fireEvent.click(screen.getByRole('button', { name: 'Interface language' }))
+  expect(labels()).toEqual(['惯用套话', '机械衔接', '重复总结', '冗余表达', '标点习惯', '泛化程度词'])
+})
+
+it('reports the clean and heavy score zones when the draft changes', () => {
+  const { container } = render(<App />)
+  const draft = screen.getByLabelText('Draft')
+  fireEvent.change(draft, { target: { value: 'The pilot ended.' } })
+  expect(screen.getByText('Clean')).toBeTruthy()
+  expect(container.querySelector('.highlight-legend')).toBeNull()
+  fireEvent.change(draft, { target: { value: 'Firstly, secondly, thirdly.' } })
+  expect(screen.getByText('Heavy')).toBeTruthy()
+  expect(container.querySelector('.highlight-legend')).toBeTruthy()
 })
 
 it('runs the complete keyless English demo and allows rejecting every edit', () => {
@@ -58,6 +84,7 @@ it('runs the complete keyless English demo and allows rejecting every edit', () 
   fireEvent.click(accept)
   expect(accept.getAttribute('aria-pressed')).toBe('true')
   expect(firstEdit.querySelector('del')).toBeTruthy()
+  expect(firstEdit.querySelector('ins svg')?.getAttribute('aria-hidden')).toBe('true')
 
   fireEvent.click(screen.getByRole('button', { name: 'Reject all' }))
   expect(screen.getByLabelText('Final text')).toHaveProperty('value', demos.en.draft)
@@ -128,15 +155,18 @@ it('keeps a tab-only key when another tab forgets its remembered key', () => {
 it('shows paired changes in both UI languages', async () => {
   saveSettings({ ...defaults, key: 'session-test-key' })
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
-    choices: [{ finish_reason: 'stop', message: { content: 'The review is on 2026-03-06.' } }],
+    choices: [{ finish_reason: 'stop', message: { content: 'As planned, the review is on 2026-03-06.' } }],
   }))))
   render(<App />)
-  fireEvent.change(screen.getByLabelText('Draft'), { target: { value: 'The review is on 2026-03-05.' } })
+  fireEvent.change(screen.getByLabelText('Draft'), { target: { value: 'As planned,the review is on 2026-03-05.' } })
   fireEvent.click(screen.getByRole('button', { name: 'Polish draft' }))
-  expect(await screen.findAllByText('Changed (1)')).toHaveLength(2)
+  const stats = (label: string) => screen.getAllByRole('term').filter((term) => term.textContent === label)
+  await waitFor(() => expect(stats('Changed (1)')).toHaveLength(2))
+  const space = screen.getAllByRole('insertion').find((part) => part.textContent === ' ')
+  expect(space?.querySelector('.insertion-marker')).toBeNull()
   expect(screen.getAllByText('2026-03-05 → 2026-03-06')).toHaveLength(2)
   fireEvent.click(screen.getByRole('button', { name: 'Interface language' }))
-  expect(screen.getAllByText('已修改 (1)')).toHaveLength(2)
+  expect(stats('已修改 (1)')).toHaveLength(2)
 })
 
 it('saves, reopens, deletes, and clears polished sessions in browser history', async () => {
